@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>마크의 부트캠프 · 1일</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0E1320;
+      color: #EDEAE0;
+      font-family: 'IBM Plex Sans KR', -apple-system, 'Apple SD Gothic Neo', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    input[type=range] {
+      -webkit-appearance: none;
+      width: 100%; height: 4px; border-radius: 2px;
+      background: linear-gradient(to right, #FFB13D 0%, #FFB13D var(--p,50%), #27314A var(--p,50%), #27314A 100%);
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 24px; height: 24px; border-radius: 50%;
+      background: #FFB13D; border: 3px solid #0E1320;
+      box-shadow: 0 0 0 1px #FFB13D;
+    }
+    textarea { outline: none; }
+    textarea:focus { border-color: #FFB13D !important; }
+    button { -webkit-tap-highlight-color: transparent; font-family: inherit; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.45} }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+// ── Design tokens ─────────────────────────────────────────────
+const T = {
+  bg: "#0E1320", card: "#171E2E", cardSoft: "#1C2438", line: "#27314A",
+  text: "#EDEAE0", muted: "#8C93A8",
+  amber: "#FFB13D", amberDim: "#7A5A28", done: "#FFCB6B",
+  danger: "#E26D5C", dangerDim: "#5A3530",
+};
+
+const ACTIVITIES = [
+  { id: "exercise", label: "운동" },
+  { id: "english",  label: "영어" },
+  { id: "webapp",   label: "웹앱" },
+  { id: "copy",     label: "일본어 필사" },
+  { id: "reading",  label: "독서" },
+  { id: "content",  label: "콘텐츠 생산" },
+  { id: "lecture",  label: "강의 듣기" },
+  { id: "diary",    label: "일기 쓰기" },
+];
+const BANS = [
+  { id: "youtube",   label: "유튜브" },
+  { id: "instagram", label: "인스타그램" },
+  { id: "twitter",   label: "X(트위터)" },
+  { id: "phone",     label: "의미 없는 휴대폰" },
+];
+const TARGET = 15 * 60;
+const STORAGE_KEY = "bootcamp-day1-v1";
+
+const emptyState = () => ({
+  wake: false,
+  activities: Object.fromEntries(ACTIVITIES.map(a => [a.id, { seconds: 0, runningSince: null }])),
+  violations: Object.fromEntries(BANS.map(b => [b.id, 0])),
+  answers: { q1: "", q2: "", q3: "", q4: "", mood: 5, moodTouched: false },
+  feedback: null,
+});
+const fmt = s => `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`;
+const liveSeconds = (a, now) => a.seconds + (a.runningSince ? Math.floor((now - a.runningSince) / 1000) : 0);
+
+// ── localStorage helpers ───────────────────────────────────────
+const lsGet = () => {
+  try { const r = localStorage.getItem(STORAGE_KEY); return r ? JSON.parse(r) : null; } catch { return null; }
+};
+const lsSet = (data) => {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch(e) { console.warn("save failed", e); }
+};
+
+// ── Sub-components ────────────────────────────────────────────
+function SectionTitle({ children }) {
+  return (
+    <div style={{ fontSize: 12, letterSpacing: "0.14em", color: T.muted, fontWeight: 500, margin: "30px 0 12px", textTransform: "uppercase" }}>
+      {children}
+    </div>
+  );
+}
+function CountBtn({ label, onClick, dim, disabled }) {
+  return (
+    <button onClick={onClick} disabled={disabled} style={{
+      width: 44, height: 36, borderRadius: 8, fontSize: 15, fontWeight: 700,
+      border: `1px solid ${dim ? T.line : T.dangerDim}`,
+      background: dim ? "transparent" : "rgba(226,109,92,0.12)",
+      color: disabled ? "#3A4258" : dim ? T.muted : T.danger,
+      cursor: disabled ? "default" : "pointer",
+    }}>{label}</button>
+  );
+}
+function Field({ label, value, onChange, placeholder }) {
+  return (
+    <div style={{ background: T.card, border: `1px solid ${T.line}`, borderRadius: 12, padding: "14px 16px" }}>
+      <div style={{ fontSize: 13, color: T.muted, marginBottom: 8 }}>{label}</div>
+      <textarea
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        placeholder={placeholder}
+        rows={2}
+        style={{ width: "100%", background: "transparent", border: `1px solid ${T.line}`, borderRadius: 8, color: T.text, fontSize: 14, padding: "10px 12px", fontFamily: "inherit", resize: "vertical", lineHeight: 1.5 }}
+      />
+    </div>
+  );
+}
+
+// ── Main ──────────────────────────────────────────────────────
+function BootcampDay1() {
+  const [state, setState] = useState(emptyState);
+  const [now, setNow] = useState(Date.now());
+  const [loaded, setLoaded] = useState(false);
+  const [resetArmed, setResetArmed] = useState(false);
+  const [reportText, setReportText] = useState("");
+  const [reportMsg, setReportMsg] = useState("");
+
+  // ── load ──
+  useEffect(() => {
+    const saved = lsGet();
+    if (saved) {
+      const base = emptyState();
+      setState({
+        ...base, ...saved,
+        activities: { ...base.activities, ...(saved.activities || {}) },
+        violations: { ...base.violations, ...(saved.violations || {}) },
+        answers:    { ...base.answers,    ...(saved.answers    || {}) },
+      });
+    }
+    setLoaded(true);
+  }, []);
+
+  // ── save on every state change (after load) ──
+  const isFirst = useRef(true);
+  useEffect(() => {
+    if (!loaded) return;
+    if (isFirst.current) { isFirst.current = false; return; }
+    lsSet(state);
+  }, [state, loaded]);
+
+  // ── flush running timer snapshot on page hide ──
+  useEffect(() => {
+    const flush = () => {
+      const ts = Date.now();
+      setState(prev => {
+        const hasRunning = Object.values(prev.activities).some(a => a.runningSince);
+        if (!hasRunning) return prev;
+        const activities = Object.fromEntries(
+          Object.entries(prev.activities).map(([k, a]) => [k, a.runningSince
+            ? { seconds: a.seconds + Math.floor((ts - a.runningSince) / 1000), runningSince: null }
+            : a
+          ])
+        );
+        const next = { ...prev, activities };
+        lsSet(next);
+        return next;
+      });
+    };
+    document.addEventListener("visibilitychange", flush);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", flush);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, []);
+
+  // ── tick ──
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const update = fn => setState(prev => fn(prev));
+
+  // ── actions ──
+  const toggleTimer = id => {
+    const ts = Date.now();
+    update(prev => {
+      const acts = { ...prev.activities };
+      const isRunning = !!acts[id].runningSince;
+      for (const k of Object.keys(acts)) {
+        const a = acts[k];
+        if (a.runningSince) acts[k] = { seconds: a.seconds + Math.floor((ts - a.runningSince) / 1000), runningSince: null };
+      }
+      if (!isRunning) acts[id] = { ...acts[id], runningSince: ts };
+      return { ...prev, activities: acts };
+    });
+  };
+
+  const adjustTime = (id, minutes) =>
+    update(prev => ({
+      ...prev,
+      activities: { ...prev.activities, [id]: { ...prev.activities[id], seconds: Math.max(0, prev.activities[id].seconds + minutes * 60) } },
+    }));
+
+  const bump = (id, d) =>
+    update(prev => ({ ...prev, violations: { ...prev.violations, [id]: Math.max(0, prev.violations[id] + d) } }));
+
+  const setAnswer = (k, v) =>
+    update(prev => ({ ...prev, answers: { ...prev.answers, [k]: v, ...(k === "mood" ? { moodTouched: true } : {}) } }));
+
+  const handleReset = () => {
+    if (!resetArmed) { setResetArmed(true); setTimeout(() => setResetArmed(false), 3000); return; }
+    const fresh = emptyState();
+    setState(fresh);
+    lsSet(fresh);
+    setResetArmed(false);
+    setReportText(""); setReportMsg("");
+  };
+
+  // ── derived ──
+  const totals = ACTIVITIES.map(a => ({ ...a, sec: liveSeconds(state.activities[a.id], now) }));
+  const totalSec = totals.reduce((s, a) => s + a.sec, 0);
+  const doneCount = totals.filter(a => a.sec >= TARGET).length;
+  const totalViolations = Object.values(state.violations).reduce((a, b) => a + b, 0);
+  const sunrise = Math.min(1, totalSec / (TARGET * ACTIVITIES.length));
+  const anyRunning = totals.some(a => state.activities[a.id].runningSince);
+
+  // ── report for Claude analysis ──
+  const buildReport = () => {
+    const lines = [
+      "마크의 부트캠프 1일 기록",
+      `05:00 기상: ${state.wake ? "성공" : "체크 안 됨"}`,
+      "",
+      "[활동별 시간 / 목표 15분]",
+      ...totals.map(a => `- ${a.label}: ${Math.floor(a.sec/60)}분 ${a.sec%60}초 (${a.sec >= TARGET ? "달성" : "미달"})`),
+      "",
+      "[금지 위반]",
+      ...BANS.map(b => `- ${b.label}: ${state.violations[b.id]}회`),
+      "",
+      "[기록]",
+      `1. 가장 즐거웠던 활동: ${state.answers.q1 || "(미입력)"}`,
+      `2. 가장 집중됐던 시간대: ${state.answers.q2 || "(미입력)"}`,
+      `3. 가장 에너지가 올라간 활동: ${state.answers.q3 || "(미입력)"}`,
+      `4. 가장 하기 싫었던 활동: ${state.answers.q4 || "(미입력)"}`,
+      `5. 하루 종료 기분: ${state.answers.moodTouched ? state.answers.mood + "/10" : "(미입력)"}`,
+      "",
+      '위 기록을 보고 "나는 어떤 환경에서 움직이는 사람인가?"를 분석해줘.',
+    ];
+    return lines.join("\n");
+  };
+
+  const copyReport = async () => {
+    const text = buildReport();
+    try {
+      await navigator.clipboard.writeText(text);
+      setReportMsg("복사됐습니다. Claude 채팅창에 붙여넣으면 분석해 줍니다.");
+    } catch {
+      setReportMsg("아래 텍스트를 길게 눌러 복사하세요.");
+    }
+    setReportText(text);
+  };
+
+  if (!loaded) return (
+    <div style={{ minHeight: "100vh", background: T.bg, color: T.muted, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      불러오는 중…
+    </div>
+  );
+
+  return (
+    <div style={{ minHeight: "100vh", background: T.bg, color: T.text, paddingBottom: 64 }}>
+      <div style={{ maxWidth: 560, margin: "0 auto", padding: "0 16px" }}>
+
+        {/* ── Header ── */}
+        <header style={{ paddingTop: 28, paddingBottom: 20 }}>
+          <div style={{ fontSize: 12, letterSpacing: "0.22em", color: T.muted, fontWeight: 500 }}>마크의 부트캠프 · 1일</div>
+          <h1 style={{ fontSize: 24, fontWeight: 700, margin: "6px 0 2px", lineHeight: 1.3 }}>
+            나는 어떤 환경에서<br />움직이는 사람인가?
+          </h1>
+          <div style={{ fontSize: 13, color: T.muted, marginBottom: 16 }}>
+            05:00 기상 · 8개 활동 × 15분 · 위반 기록 · 하루 끝 분석
+          </div>
+
+          {/* sunrise bar */}
+          <div style={{ position: "relative", height: 56, borderRadius: 12, overflow: "hidden", background: "linear-gradient(180deg,#131A2B 0%,#1A2238 100%)", border: `1px solid ${T.line}` }}>
+            <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${sunrise * 100}%`, background: "linear-gradient(90deg,#3A2C4E 0%,#B4543E 55%,#FFB13D 100%)", transition: "width 1s linear", opacity: 0.9 }} />
+            <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 14px" }}>
+              <div style={{ fontSize: 13, fontWeight: 500, color: T.text, textShadow: "0 1px 4px rgba(0,0,0,.5)" }}>
+                일출까지 {Math.max(0, 120 - Math.floor(totalSec / 60))}분
+              </div>
+              <div style={{ fontSize: 13, color: T.text, textShadow: "0 1px 4px rgba(0,0,0,.5)" }}>
+                {Math.floor(totalSec / 60)} / 120분 · 달성 {doneCount}/8
+              </div>
+            </div>
+          </div>
+
+          {/* wake */}
+          <button onClick={() => update(p => ({ ...p, wake: !p.wake }))} style={{
+            marginTop: 12, width: "100%", padding: "12px 14px", borderRadius: 10,
+            border: `1px solid ${state.wake ? T.amber : T.line}`,
+            background: state.wake ? "rgba(255,177,61,0.12)" : T.card,
+            color: state.wake ? T.done : T.muted,
+            fontSize: 15, fontWeight: 500, cursor: "pointer", textAlign: "left",
+            display: "flex", justifyContent: "space-between", alignItems: "center",
+          }}>
+            <span>05:00 기상</span>
+            <span>{state.wake ? "✓ 성공" : "탭해서 체크"}</span>
+          </button>
+        </header>
+
+        {/* ── Activities ── */}
+        <SectionTitle>활동 — 탭하면 타이머 시작/정지 · 깜빡한 시간은 ±5분 보정</SectionTitle>
+        <div style={{ display: "grid", gap: 10 }}>
+          {totals.map(a => {
+            const running = !!state.activities[a.id].runningSince;
+            const done = a.sec >= TARGET;
+            const pct = Math.min(1, a.sec / TARGET);
+            return (
+              <div key={a.id} onClick={() => toggleTimer(a.id)} role="button" tabIndex={0}
+                onKeyDown={e => { if (e.key==="Enter"||e.key===" ") toggleTimer(a.id); }}
+                style={{ position: "relative", overflow: "hidden", textAlign: "left", padding: "14px 16px", borderRadius: 12, cursor: "pointer", background: T.card, border: `1px solid ${running ? T.amber : done ? T.amberDim : T.line}` }}
+              >
+                <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${pct*100}%`, background: done ? "rgba(255,177,61,0.14)" : "rgba(255,177,61,0.08)", transition: "width .5s linear" }} />
+                <div style={{ position: "relative", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div>
+                    <div style={{ fontSize: 16, fontWeight: 600, color: done ? T.done : T.text }}>{done ? "✓ " : ""}{a.label}</div>
+                    <div style={{ fontSize: 12, color: T.muted, marginTop: 2 }}>{running ? "기록 중" : done ? "15분 달성" : "목표 15:00"}</div>
+                    <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+                      <button onClick={e => { e.stopPropagation(); adjustTime(a.id, -5); }} disabled={a.sec===0}
+                        style={{ padding: "4px 10px", borderRadius: 6, fontSize: 12, fontWeight: 600, border: `1px solid ${T.line}`, background: "transparent", color: a.sec===0 ? "#3A4258" : T.muted, cursor: a.sec===0 ? "default" : "pointer" }}>
+                        −5분
+                      </button>
+                      <button onClick={e => { e.stopPropagation(); adjustTime(a.id, 5); }}
+                        style={{ padding: "4px 10px", borderRadius: 6, fontSize: 12, fontWeight: 600, border: `1px solid ${T.amberDim}`, background: "rgba(255,177,61,0.08)", color: T.amber, cursor: "pointer" }}>
+                        +5분
+                      </button>
+                    </div>
+                  </div>
+                  <div style={{ textAlign: "right" }}>
+                    <div style={{ fontVariantNumeric: "tabular-nums", fontSize: 22, fontWeight: 700, color: running ? T.amber : done ? T.done : T.text, animation: running ? "pulse 2s ease-in-out infinite" : "none" }}>
+                      {fmt(a.sec)}
+                    </div>
+                    <div style={{ fontSize: 11, color: running ? T.amber : T.muted }}>{running ? "■ 정지" : "▶ 시작"}</div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {anyRunning && <div style={{ fontSize: 12, color: T.muted, marginTop: 8 }}>타이머는 한 번에 하나만 작동합니다. 다른 활동을 누르면 자동 전환됩니다.</div>}
+
+        {/* ── Violations ── */}
+        <SectionTitle>금지 — 위반할 때마다 +1</SectionTitle>
+        <div style={{ display: "grid", gap: 10 }}>
+          {BANS.map(b => {
+            const n = state.violations[b.id];
+            return (
+              <div key={b.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", borderRadius: 12, background: T.card, border: `1px solid ${n > 0 ? T.dangerDim : T.line}` }}>
+                <div>
+                  <div style={{ fontSize: 15, fontWeight: 500 }}>{b.label}</div>
+                  <div style={{ fontSize: 12, color: n > 0 ? T.danger : T.muted, marginTop: 2 }}>{n === 0 ? "지키는 중" : `위반 ${n}회`}</div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <CountBtn label="−" dim onClick={() => bump(b.id, -1)} disabled={n===0} />
+                  <div style={{ minWidth: 24, textAlign: "center", fontSize: 18, fontWeight: 700, color: n > 0 ? T.danger : T.muted, fontVariantNumeric: "tabular-nums" }}>{n}</div>
+                  <CountBtn label="+1" onClick={() => bump(b.id, 1)} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* ── Records ── */}
+        <SectionTitle>기록 — 하루 중 떠오를 때마다, 끝나기 전엔 모두</SectionTitle>
+        <div style={{ display: "grid", gap: 14 }}>
+          <Field label="1. 가장 즐거웠던 활동"       value={state.answers.q1} onChange={v => setAnswer("q1",v)} placeholder="예: 웹앱 — 결과가 바로 보여서" />
+          <Field label="2. 가장 집중됐던 시간대"      value={state.answers.q2} onChange={v => setAnswer("q2",v)} placeholder="예: 05:30~07:00" />
+          <Field label="3. 가장 에너지가 올라간 활동" value={state.answers.q3} onChange={v => setAnswer("q3",v)} placeholder="예: 운동 후 머리가 맑아짐" />
+          <Field label="4. 가장 하기 싫었던 활동"    value={state.answers.q4} onChange={v => setAnswer("q4",v)} placeholder="예: 영어 — 시작 전 저항이 컸음" />
+          <div style={{ background: T.card, border: `1px solid ${T.line}`, borderRadius: 12, padding: "14px 16px" }}>
+            <div style={{ fontSize: 13, color: T.muted, marginBottom: 10 }}>
+              5. 하루 종료 후 기분 — <span style={{ color: T.amber, fontWeight: 700 }}>{state.answers.moodTouched ? state.answers.mood : "–"}</span> / 10
+            </div>
+            <input type="range" min={0} max={10} step={1}
+              value={state.answers.mood}
+              onChange={e => setAnswer("mood", Number(e.target.value))}
+              style={{ "--p": `${(state.answers.mood / 10) * 100}%` }}
+            />
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: T.muted, marginTop: 6 }}>
+              <span>0 소진</span><span>10 충만</span>
+            </div>
+          </div>
+        </div>
+
+        {/* ── Analysis ── */}
+        <SectionTitle>하루 마감 — AI 분석</SectionTitle>
+        <div style={{ background: T.cardSoft, border: `1px solid ${T.line}`, borderRadius: 12, padding: 16 }}>
+          <div style={{ fontSize: 13, color: T.muted, lineHeight: 1.6, marginBottom: 12 }}>
+            오늘의 기록(타이머 {Math.floor(totalSec/60)}분, 위반 {totalViolations}회, 5문항)을 복사해 Claude 채팅창에 붙여넣으면 분석을 받을 수 있습니다.
+          </div>
+          <button onClick={copyReport} style={{
+            width: "100%", padding: "14px", borderRadius: 10, border: "none",
+            background: T.amber, color: "#1A1206", fontSize: 15, fontWeight: 700, cursor: "pointer",
+          }}>
+            분석용 기록 복사
+          </button>
+          {reportMsg && <div style={{ marginTop: 10, fontSize: 13, color: T.amber }}>{reportMsg}</div>}
+          {reportText && (
+            <textarea readOnly value={reportText} onFocus={e => e.target.select()} rows={6}
+              style={{ width: "100%", marginTop: 10, background: "transparent", border: `1px solid ${T.line}`, borderRadius: 8, color: T.muted, fontSize: 12, padding: 10, fontFamily: "inherit", lineHeight: 1.5 }}
+            />
+          )}
+        </div>
+
+        {/* ── Reset ── */}
+        <div style={{ marginTop: 28, textAlign: "center", paddingBottom: 16 }}>
+          <button onClick={handleReset} style={{ background: "none", border: "none", color: resetArmed ? T.danger : T.muted, fontSize: 13, cursor: "pointer", padding: 8 }}>
+            {resetArmed ? "한 번 더 누르면 모든 기록이 삭제됩니다" : "기록 전체 초기화"}
+          </button>
+        </div>
+
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<BootcampDay1 />);
+</script>
+</body>
+</html>
